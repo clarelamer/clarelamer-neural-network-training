@@ -1,0 +1,1590 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>訓練不起來怎麼辦 (一) — Local Minima 與 Saddle Point</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"
+  onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}]})"></script>
+<!-- No external 3D lib — uses pure Canvas 2D renderer -->
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
+:root{
+  --bg:#0f1117;--surface:#1a1d27;--border:#2a2d3e;
+  --accent:#7c6ff7;--accent2:#f7a26f;--accent3:#6ff7c4;--danger:#f76f8e;
+  --text:#e8eaf2;--muted:#8890aa;--radius:16px;
+}
+html,body{width:100%;height:100%;background:var(--bg);color:var(--text);
+  font-family:'Segoe UI','PingFang TC','Noto Sans TC',sans-serif;overflow:hidden;}
+
+/* ── Layout ── */
+#app{width:100vw;height:100vh;display:flex;flex-direction:column;}
+#progress-bar{position:fixed;top:0;left:0;height:3px;
+  background:linear-gradient(90deg,var(--accent),var(--accent3));transition:width .4s;z-index:100;}
+#slides{flex:1;position:relative;overflow:hidden;}
+
+.slide{position:absolute;inset:0;display:flex;flex-direction:column;
+  justify-content:center;align-items:center;padding:40px 60px;
+  opacity:0;transform:translateX(60px);
+  transition:opacity .45s ease,transform .45s ease;pointer-events:none;}
+.slide.active{opacity:1;transform:translateX(0);pointer-events:auto;}
+.slide.exit-left{opacity:0;transform:translateX(-60px);}
+.slide-title{text-align:center;}
+.slide-content{align-items:flex-start;justify-content:flex-start;padding-top:56px;}
+
+/* ── Typography ── */
+.kicker{font-size:.73rem;letter-spacing:.15em;text-transform:uppercase;
+  color:var(--accent);margin-bottom:14px;
+  background:rgba(124,111,247,.12);padding:4px 12px;border-radius:99px;}
+h1{font-size:clamp(2rem,5vw,3.4rem);font-weight:700;line-height:1.2;
+  background:linear-gradient(135deg,#fff 30%,var(--accent));
+  -webkit-background-clip:text;-webkit-text-fill-color:transparent;margin-bottom:18px;}
+h2{font-size:clamp(1.35rem,2.8vw,1.9rem);font-weight:700;color:#fff;margin-bottom:20px;
+  display:flex;align-items:center;gap:10px;}
+h2::before{content:'';display:inline-block;width:4px;height:1.2em;border-radius:2px;
+  background:linear-gradient(180deg,var(--accent),var(--accent3));flex-shrink:0;}
+h3{font-size:1rem;font-weight:600;color:var(--accent3);margin-bottom:8px;}
+p,li{font-size:clamp(.88rem,1.4vw,1rem);line-height:1.75;color:var(--text);}
+.subtitle{font-size:1.05rem;color:var(--muted);margin-bottom:10px;}
+.highlight{color:var(--accent2);font-weight:600;}
+.hl-blue{color:var(--accent3);font-weight:600;}
+.hl-red{color:var(--danger);font-weight:600;}
+
+/* ── Cards ── */
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:20px 24px;}
+.card-row{display:flex;gap:16px;width:100%;flex-wrap:wrap;}
+.card-row .card{flex:1;min-width:190px;}
+.card.ab{border-color:var(--accent);}
+.card.gb{border-color:var(--accent3);}
+.card.rb{border-color:var(--danger);}
+.card.ob{border-color:var(--accent2);}
+
+/* ── Callout ── */
+.callout{border-left:3px solid var(--accent);padding:11px 14px;
+  background:rgba(124,111,247,.07);border-radius:0 8px 8px 0;margin:10px 0;font-size:.93rem;}
+.callout.green{border-color:var(--accent3);background:rgba(111,247,196,.06);}
+.callout.orange{border-color:var(--accent2);background:rgba(247,162,111,.07);}
+.callout.red{border-color:var(--danger);background:rgba(247,111,142,.07);}
+
+/* ── Math box ── */
+.mbox{background:rgba(124,111,247,.08);border:1px solid rgba(124,111,247,.3);
+  border-radius:10px;padding:16px 20px;margin:12px 0;overflow-x:auto;}
+.mbox.green{background:rgba(111,247,196,.07);border-color:rgba(111,247,196,.3);}
+.mbox.orange{background:rgba(247,162,111,.08);border-color:rgba(247,162,111,.3);}
+
+/* ── Steps ── */
+.step{display:flex;gap:14px;align-items:flex-start;margin-bottom:16px;}
+.step-num{width:30px;height:30px;border-radius:50%;
+  background:linear-gradient(135deg,var(--accent),var(--accent3));
+  display:flex;align-items:center;justify-content:center;
+  font-weight:700;font-size:.82rem;flex-shrink:0;color:#fff;}
+.step-body{padding-top:3px;flex:1;}
+
+/* ── Tag ── */
+.tag{display:inline-block;font-size:.7rem;font-weight:700;letter-spacing:.05em;
+  padding:2px 7px;border-radius:4px;margin-right:5px;vertical-align:middle;}
+.tag-k{background:rgba(124,111,247,.25);color:var(--accent);}
+.tag-w{background:rgba(247,162,111,.2);color:var(--accent2);}
+.tag-n{background:rgba(111,247,196,.2);color:var(--accent3);}
+
+/* ── Warning badge ── */
+.wbadge{display:inline-flex;align-items:center;gap:7px;
+  background:rgba(247,162,111,.15);border:1px solid var(--accent2);
+  border-radius:99px;padding:5px 14px;font-size:.83rem;color:var(--accent2);margin-bottom:18px;}
+
+/* ── Scrollable content ── */
+.ss{max-height:calc(100vh - 125px);overflow-y:auto;width:100%;
+  scrollbar-width:thin;scrollbar-color:var(--border) transparent;}
+.ss::-webkit-scrollbar{width:4px;}
+.ss::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px;}
+
+/* ── Divider ── */
+.div{width:56px;height:3px;background:linear-gradient(90deg,var(--accent),var(--accent3));
+  border-radius:2px;margin:14px 0;}
+
+/* ── List ── */
+ul.clean{list-style:none;padding:0;}
+ul.clean li{padding:9px 0 9px 26px;border-bottom:1px solid var(--border);position:relative;}
+ul.clean li:last-child{border-bottom:none;}
+ul.clean li::before{content:'→';position:absolute;left:0;color:var(--accent);}
+
+/* ── Table ── */
+table.cmp{width:100%;border-collapse:collapse;font-size:.9rem;}
+table.cmp th{background:rgba(124,111,247,.15);color:var(--accent);padding:10px 14px;
+  text-align:left;border-bottom:2px solid var(--accent);}
+table.cmp td{padding:10px 14px;border-bottom:1px solid var(--border);vertical-align:top;}
+table.cmp tr:last-child td{border-bottom:none;}
+table.cmp td.gd{color:var(--accent3);}
+table.cmp td.bd{color:var(--danger);}
+
+/* ── Critical point cards ── */
+.cp-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;width:100%;max-width:680px;}
+.cp-card{border-radius:var(--radius);padding:18px 14px;text-align:center;border:2px solid;}
+.cp-card .icon{font-size:1.8rem;margin-bottom:8px;}
+.cp-card.lmin{border-color:var(--accent3);background:rgba(111,247,196,.07);}
+.cp-card.lmax{border-color:var(--danger);background:rgba(247,111,142,.07);}
+.cp-card.sdl{border-color:var(--accent2);background:rgba(247,162,111,.07);}
+
+/* ── Eigenvalue pills ── */
+.epill{padding:3px 10px;border-radius:99px;font-size:.78rem;font-weight:600;}
+.ep-pos{background:rgba(111,247,196,.2);color:var(--accent3);border:1px solid var(--accent3);}
+.ep-neg{background:rgba(247,111,142,.2);color:var(--danger);border:1px solid var(--danger);}
+.ep-mix{background:rgba(247,162,111,.2);color:var(--accent2);border:1px solid var(--accent2);}
+.erow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:7px 0;}
+
+/* ══════════════════════════════════════
+   3D CANVAS
+══════════════════════════════════════ */
+.canvas-duo{
+  display:flex;gap:20px;align-items:flex-start;width:100%;
+  flex-wrap:wrap;justify-content:center;
+  margin:12px 0;
+}
+.canvas-box{
+  flex:1;min-width:240px;max-width:360px;
+  display:flex;flex-direction:column;align-items:center;position:relative;
+}
+.canvas-box canvas{
+  width:100%;height:220px;border-radius:12px;display:block;
+  cursor:grab;touch-action:none;
+  background:linear-gradient(135deg,#1a1d27,#12141f);
+  border:1px solid var(--border);
+}
+.canvas-box canvas:active{cursor:grabbing;}
+.canvas-box .clabel{
+  margin-top:8px;font-size:.88rem;font-weight:600;color:#fff;text-align:center;
+}
+.canvas-box .cbadge{
+  position:absolute;top:10px;left:10px;
+  font-size:.73rem;font-weight:700;padding:3px 10px;border-radius:99px;
+}
+.cbadge-red{background:rgba(247,111,142,.25);border:1px solid var(--danger);color:var(--danger);}
+.cbadge-green{background:rgba(111,247,196,.2);border:1px solid var(--accent3);color:var(--accent3);}
+.canvas-box .drag-hint{
+  position:absolute;bottom:36px;right:10px;
+  font-size:.68rem;color:var(--muted);background:rgba(0,0,0,.4);
+  padding:2px 6px;border-radius:4px;pointer-events:none;
+}
+
+/* ══════════════════════════════════════
+   QUIZ
+══════════════════════════════════════ */
+.quiz-card{
+  width:100%;max-width:680px;
+  background:var(--surface);border:2px solid var(--accent);
+  border-radius:var(--radius);padding:28px 32px;
+}
+.quiz-badge{
+  display:inline-flex;align-items:center;gap:6px;
+  background:rgba(124,111,247,.15);border:1px solid var(--accent);
+  border-radius:99px;padding:4px 12px;font-size:.75rem;color:var(--accent);
+  font-weight:700;margin-bottom:16px;
+}
+.quiz-q{font-size:1.05rem;font-weight:600;color:#fff;line-height:1.6;margin-bottom:20px;}
+.quiz-opts{display:flex;flex-direction:column;gap:10px;margin-bottom:20px;}
+.qopt{
+  padding:12px 16px;border-radius:10px;cursor:pointer;font-size:.93rem;
+  border:1.5px solid var(--border);background:rgba(255,255,255,.03);
+  transition:all .2s;display:flex;align-items:flex-start;gap:10px;
+}
+.qopt:hover{border-color:var(--accent);background:rgba(124,111,247,.08);}
+.qopt.selected{border-color:var(--accent2);background:rgba(247,162,111,.1);}
+.qopt.correct-ans{border-color:var(--accent3)!important;background:rgba(111,247,196,.12)!important;color:#fff;}
+.qopt.wrong-ans{border-color:var(--danger)!important;background:rgba(247,111,142,.1)!important;opacity:.7;}
+.qopt-letter{
+  width:24px;height:24px;border-radius:50%;
+  background:rgba(124,111,247,.2);color:var(--accent);
+  display:flex;align-items:center;justify-content:center;
+  font-size:.75rem;font-weight:700;flex-shrink:0;
+}
+.quiz-btn{
+  padding:10px 24px;border-radius:8px;cursor:pointer;font-size:.9rem;font-weight:600;
+  border:none;transition:all .2s;
+}
+.quiz-check{background:linear-gradient(135deg,var(--accent),#5a51e0);color:#fff;}
+.quiz-check:hover{opacity:.88;}
+.quiz-check:disabled{opacity:.4;cursor:not-allowed;}
+.quiz-fb{
+  margin-top:18px;border-radius:10px;padding:16px 18px;
+  border:1px solid var(--border);display:none;
+}
+.quiz-fb.show{display:block;}
+.quiz-fb.correct-fb{border-color:var(--accent3);background:rgba(111,247,196,.08);}
+.quiz-fb.wrong-fb{border-color:var(--danger);background:rgba(247,111,142,.07);}
+.quiz-verdict{font-size:1rem;font-weight:700;margin-bottom:8px;}
+.quiz-explanation{font-size:.88rem;line-height:1.7;color:var(--text);}
+.next-btn-wrap{margin-top:14px;text-align:right;}
+.quiz-next{background:rgba(111,247,196,.15);color:var(--accent3);border:1px solid var(--accent3);}
+.quiz-next:hover{background:rgba(111,247,196,.25);}
+
+/* ── Reveal animation ── */
+.rv{opacity:0;transform:translateY(16px);transition:opacity .4s,transform .4s;}
+.active .rv{opacity:1;transform:none;}
+.active .rv:nth-child(2){transition-delay:.08s;}
+.active .rv:nth-child(3){transition-delay:.16s;}
+.active .rv:nth-child(4){transition-delay:.24s;}
+.active .rv:nth-child(5){transition-delay:.32s;}
+.active .rv:nth-child(6){transition-delay:.40s;}
+.active .rv:nth-child(7){transition-delay:.48s;}
+
+/* ── Nav ── */
+#nav{height:62px;display:flex;align-items:center;justify-content:space-between;
+  padding:0 28px;border-top:1px solid var(--border);
+  background:rgba(15,17,23,.92);backdrop-filter:blur(12px);flex-shrink:0;}
+.nbtn{background:var(--surface);border:1px solid var(--border);color:var(--text);
+  padding:7px 18px;border-radius:8px;cursor:pointer;font-size:.88rem;transition:all .2s;}
+.nbtn:hover:not(:disabled){border-color:var(--accent);color:var(--accent);background:rgba(124,111,247,.1);}
+.nbtn:disabled{opacity:.3;cursor:not-allowed;}
+#ctr{color:var(--muted);font-size:.82rem;}
+#dots{display:flex;gap:5px;flex-wrap:wrap;max-width:380px;justify-content:center;}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--border);cursor:pointer;transition:all .2s;}
+.dot.active{background:var(--accent);transform:scale(1.4);}
+.dot.quiz-dot{background:#f7a26f44;}
+.dot.quiz-dot.active{background:var(--accent2);}
+.dot:hover{background:var(--muted);}
+
+/* ── Slide background accent ── */
+.slide::before{content:'';position:absolute;top:-200px;right:-200px;
+  width:480px;height:480px;border-radius:50%;pointer-events:none;
+  background:radial-gradient(circle,rgba(124,111,247,.05) 0%,transparent 70%);}
+
+/* ── Critical Point 家族 Animations ── */
+.cp-trio{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;width:100%;margin:10px 0;}
+.cp-viz-item{display:flex;flex-direction:column;align-items:center;
+  background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);
+  padding:12px 8px;}
+.cp-viz-item canvas{width:100%;height:126px;border-radius:8px;display:block;
+  background:rgba(255,255,255,.013);}
+.cp-viz-label{font-size:.82rem;font-weight:700;margin-bottom:7px;letter-spacing:.05em;
+  text-transform:uppercase;}
+.cp-viz-desc{font-size:.76rem;color:var(--muted);margin-top:6px;text-align:center;line-height:1.55;}
+.lmin-col{color:#ef4444;}
+.sdl-col{color:#10b981;}
+.plt-col{color:#f59e0b;}
+.cp-3d-row{display:grid;grid-template-columns:repeat(2,1fr);gap:14px;width:100%;margin:8px 0;}
+.cp-3d-item{display:flex;flex-direction:column;align-items:center;
+  background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);
+  padding:12px;text-align:center;}
+.cp-3d-item canvas{width:100%;height:144px;border-radius:8px;display:block;
+  background:rgba(255,255,255,.013);}
+.cp-3d-label{font-size:.83rem;font-weight:700;margin-bottom:7px;letter-spacing:.04em;}
+.cp-3d-desc{font-size:.76rem;color:var(--muted);margin-top:6px;}
+
+@media(max-width:700px){
+  .slide{padding:20px 16px;}
+  .cp-grid{grid-template-columns:1fr;}
+  .card-row{flex-direction:column;}
+  #dots{display:none;}
+  .canvas-duo{flex-direction:column;}
+  .canvas-box{max-width:100%;}
+  .cp-trio{grid-template-columns:1fr;}
+  .cp-3d-row{grid-template-columns:1fr;}
+}
+</style>
+</head>
+<body>
+<div id="progress-bar"></div>
+<div id="app">
+<div id="slides">
+
+<!-- ════════════════════════════════
+     0. Title
+════════════════════════════════ -->
+<div class="slide slide-title active" data-index="0">
+  <div class="kicker rv">李宏毅 2021 機器學習課程 · 互動導讀</div>
+  <h1 class="rv">訓練不起來怎麼辦 (一)</h1>
+  <p class="subtitle rv">Local Minima 與 Saddle Point</p>
+  <div class="div rv"></div>
+  <p class="rv" style="color:var(--muted);max-width:520px;text-align:center;line-height:1.85;">
+    為什麼神經網路的 Training Loss 有時候降不下去？<br>
+    Gradient = 0 一定代表走到谷底了嗎？<br>
+    今天我們來一起搞清楚這件事。
+  </p>
+  <div class="rv" style="margin-top:28px;display:flex;gap:14px;flex-wrap:wrap;justify-content:center;">
+    <div class="card" style="padding:13px 18px;text-align:center;min-width:130px;">
+      <div style="font-size:1.4rem;">🎯</div>
+      <div style="font-size:.75rem;color:var(--muted);margin-top:4px;">Critical Points</div>
+    </div>
+    <div class="card" style="padding:13px 18px;text-align:center;min-width:130px;">
+      <div style="font-size:1.4rem;">🧮</div>
+      <div style="font-size:.75rem;color:var(--muted);margin-top:4px;">Hessian 矩陣</div>
+    </div>
+    <div class="card" style="padding:13px 18px;text-align:center;min-width:130px;">
+      <div style="font-size:1.4rem;">📐</div>
+      <div style="font-size:.75rem;color:var(--muted);margin-top:4px;">Eigenvalue 判斷</div>
+    </div>
+    <div class="card" style="padding:13px 18px;text-align:center;min-width:130px;">
+      <div style="font-size:1.4rem;">🌀</div>
+      <div style="font-size:.75rem;color:var(--muted);margin-top:4px;">高維空間直覺</div>
+    </div>
+  </div>
+  <p class="rv" style="margin-top:24px;color:var(--muted);font-size:.8rem;">按 → / ← 換頁，或點選下方圓點導覽</p>
+</div>
+
+<!-- ════════════════════════════════
+     1. Problem
+════════════════════════════════ -->
+<div class="slide slide-content" data-index="1">
+  <div class="ss">
+    <div class="kicker rv">問題描述</div>
+    <h2 class="rv">Training Loss 降不下去，是誰的錯？</h2>
+    <p class="rv" style="color:var(--muted);margin-bottom:20px;">你在訓練神經網路，Loss 一開始一直在降，然後突然就卡住了。</p>
+    <div class="card-row rv">
+      <div class="card rb">
+        <h3>現象</h3>
+        <p>Training Loss 不再下降，Gradient 接近零</p>
+      </div>
+      <div class="card ob">
+        <h3>直覺上的猜測</h3>
+        <p>大家第一個想到的：「卡在 Local Minima 了！」</p>
+      </div>
+    </div>
+    <div class="callout red rv" style="margin-top:18px;">
+      <span class="tag tag-w">注意</span>
+      但老師說：你如果在 paper 裡這樣寫，<span class="hl-red">別人會覺得你非常沒有水準</span>。為什麼？因為答案沒那麼簡單。
+    </div>
+    <div class="callout rv">
+      <span class="tag tag-k">核心問題</span>
+      Gradient = 0 的點，不只有 Local Minima 一種。它們統稱為 <span class="hl-blue">Critical Point（臨界點）</span>。
+    </div>
+    <div class="mbox rv" style="text-align:center;">
+      <p style="color:var(--muted);font-size:.82rem;margin-bottom:8px;">Gradient 為零的條件</p>
+      $$\nabla L(\theta) = \mathbf{0}$$
+      <p style="font-size:.86rem;color:var(--muted);margin-top:6px;">所有參數方向的偏微分都等於 0</p>
+    </div>
+    <div class="callout rv">
+      今天的目標：<strong>把 Critical Point 家族搞清楚</strong>，學會怎麼判斷，以及怎麼脫身。
+    </div>
+  </div>
+</div>
+
+<!-- ════════════════════════════════
+     2. Critical Point 家族
+════════════════════════════════ -->
+<div class="slide slide-content" data-index="2" data-critpt="true">
+  <div class="ss">
+    <div class="kicker rv">概念分類</div>
+    <h2 class="rv">Critical Point 家族</h2>
+    <p class="rv" style="color:var(--muted);margin-bottom:14px;">
+      Gradient = 0 的點統稱 Critical Point，底下有三位家族成員。先認識他們，才知道訓練卡住時該怎麼應對。
+    </p>
+
+    <!-- ── 2D 動態三格 ── -->
+    <div class="cp-trio rv">
+      <div class="cp-viz-item">
+        <div class="cp-viz-label lmin-col">Local Minima</div>
+        <canvas id="cv-lmin"></canvas>
+        <div class="cp-viz-desc">四面八方都是上坡<br>真的走到谷底，出不去</div>
+      </div>
+      <div class="cp-viz-item">
+        <div class="cp-viz-label sdl-col">Saddle Point</div>
+        <canvas id="cv-sdl"></canvas>
+        <div class="cp-viz-desc">某個方向是下坡<br>沿那方向走，可以逃！</div>
+      </div>
+      <div class="cp-viz-item">
+        <div class="cp-viz-label plt-col">Plateau</div>
+        <canvas id="cv-plt"></canvas>
+        <div class="cp-viz-desc">Gradient 很小但不是零<br>更新極度緩慢</div>
+      </div>
+    </div>
+
+    <!-- ── 3D Wireframe 比較 ── -->
+    <div class="cp-3d-row rv">
+      <div class="cp-3d-item" style="border-color:rgba(239,68,68,.28);">
+        <div class="cp-3d-label lmin-col">碗形 — Local Minima</div>
+        <canvas id="cv-3d-lmin"></canvas>
+        <div class="cp-3d-desc">Eigenvalue 全正，四面都是上坡，無路可走</div>
+      </div>
+      <div class="cp-3d-item" style="border-color:rgba(16,185,129,.28);">
+        <div class="cp-3d-label sdl-col">鞍形 — Saddle Point</div>
+        <canvas id="cv-3d-sdl"></canvas>
+        <div class="cp-3d-desc">Eigenvalue 有正有負，一邊上坡一邊下坡，有路可逃</div>
+      </div>
+    </div>
+
+    <div class="callout orange rv">
+      <span class="tag tag-k">重點</span>
+      在高維神經網路裡，Local Minima 非常<span class="highlight">少見</span>，最常遇到的是 <span class="highlight">Saddle Point</span> 和梯度極小的 <span class="highlight">Plateau</span>。
+    </div>
+  </div>
+</div>
+
+<!-- ════════════════════════════════
+     3. QUIZ 1
+════════════════════════════════ -->
+<div class="slide slide-title" data-index="3" data-quiz="q1">
+  <div class="quiz-card rv">
+    <div class="quiz-badge">🎓 隨堂測驗 1 / 3</div>
+    <div class="quiz-q">Gradient = 0 時，以下哪個說法<strong>正確</strong>？</div>
+    <div class="quiz-opts" id="q1-opts">
+      <div class="qopt" onclick="selectOpt('q1',0)"><div class="qopt-letter">A</div>一定是 Local Minima，訓練已經到達谷底</div>
+      <div class="qopt" onclick="selectOpt('q1',1)"><div class="qopt-letter">B</div>一定是 Saddle Point，一定可以逃出去</div>
+      <div class="qopt" onclick="selectOpt('q1',2)" data-correct="true"><div class="qopt-letter">C</div>可能是 Local Minima、Local Maxima 或 Saddle Point，統稱 Critical Point</div>
+      <div class="qopt" onclick="selectOpt('q1',3)"><div class="qopt-letter">D</div>一定是 Global Minima，Loss 已達全域最低點</div>
+    </div>
+    <button class="quiz-btn quiz-check" id="q1-btn" onclick="checkQuiz('q1')" disabled>確認答案</button>
+    <div class="quiz-fb" id="q1-fb">
+      <div class="quiz-verdict" id="q1-verdict"></div>
+      <div class="quiz-explanation" id="q1-exp"></div>
+      <div class="next-btn-wrap"><button class="quiz-btn quiz-next" onclick="navigate(1)">繼續下一頁 →</button></div>
+    </div>
+  </div>
+</div>
+
+<!-- ════════════════════════════════
+     4. Warning of Math
+════════════════════════════════ -->
+<div class="slide slide-title" data-index="4">
+  <div class="wbadge rv">⚠️ Warning of Math</div>
+  <h1 class="rv" style="font-size:2.4rem;">接下來需要一點數學</h1>
+  <p class="rv" style="color:var(--muted);max-width:480px;text-align:center;line-height:1.85;margin-top:10px;">
+    不用擔心，聽不懂可以跳過。<br>
+    你只要記住<span class="highlight">結論</span>就好：<br>
+    <strong>Hessian 矩陣的 Eigenvalue 可以告訴你是哪種 Critical Point。</strong>
+  </p>
+  <div class="card rv" style="margin-top:24px;max-width:420px;text-align:center;">
+    <p style="font-size:.88rem;color:var(--muted);">後面會用 Taylor Series 展開，推導如何用 Hessian 判斷 Critical Point。如果跟不上，直接跳到第 9 張投影片看結論。</p>
+  </div>
+</div>
+
+<!-- ════════════════════════════════
+     5. Taylor Series
+════════════════════════════════ -->
+<div class="slide slide-content" data-index="5">
+  <div class="ss">
+    <div class="kicker rv">數學工具</div>
+    <h2 class="rv">Taylor Series 近似展開</h2>
+    <p class="rv" style="color:var(--muted);margin-bottom:18px;">怎麼分析 Critical Point 附近 Loss 的行為？用 Taylor Series 展開，看局部形狀。</p>
+    <div class="mbox rv">
+      <p style="color:var(--muted);font-size:.8rem;margin-bottom:8px;">在 $\theta = \theta^*$ 附近，Loss 可以近似成：</p>
+      $$L(\theta) \approx L(\theta^*) + \underbrace{(\theta - \theta^*)^T g}_{= 0 \text{ 在 critical point}} + \frac{1}{2}(\theta - \theta^*)^T H (\theta - \theta^*)$$
+    </div>
+    <div class="card-row rv">
+      <div class="card ab">
+        <h3>Gradient $g$</h3>
+        <p style="font-size:.86rem;">向量，每個元素是 $\frac{\partial L}{\partial \theta_i}$。在 Critical Point 全部等於 0，所以第二項消失。</p>
+      </div>
+      <div class="card gb">
+        <h3>Hessian $H$</h3>
+        <p style="font-size:.86rem;">矩陣，元素是 $\frac{\partial^2 L}{\partial \theta_i \partial \theta_j}$，描述 Loss 的<strong>曲率</strong>（彎曲方向）。</p>
+      </div>
+    </div>
+    <div class="callout rv">
+      在 Critical Point 時，Gradient 項消失，<strong>只剩 Hessian 決定 Loss 的局部走向</strong>。這就是 Hessian 重要的原因。
+    </div>
+    <div class="mbox green rv">
+      <p style="color:var(--muted);font-size:.8rem;margin-bottom:6px;">在 Critical Point 簡化成：</p>
+      $$L(\theta) \approx L(\theta^*) + \frac{1}{2}(\theta - \theta^*)^T H (\theta - \theta^*)$$
+    </div>
+  </div>
+</div>
+
+<!-- ════════════════════════════════
+     6. Hessian
+════════════════════════════════ -->
+<div class="slide slide-content" data-index="6">
+  <div class="ss">
+    <div class="kicker rv">關鍵工具</div>
+    <h2 class="rv">Hessian 矩陣是什麼？</h2>
+    <p class="rv" style="color:var(--muted);margin-bottom:18px;">把 Hessian 想像成放大鏡，放在 Critical Point 上看 Loss 表面的彎曲形狀。</p>
+    <div class="step rv">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h3>直覺</h3>
+        <p>對一維函數 $f(x)$，二階導數 $f''(x)$ 告訴你這點是「向上彎」還是「向下彎」。Hessian 就是多維版的二階導數。</p>
+      </div>
+    </div>
+    <div class="step rv">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <h3>定義</h3>
+        <div class="mbox" style="margin:8px 0;">$$H_{ij} = \frac{\partial^2 L}{\partial \theta_i \partial \theta_j}$$</div>
+        <p>假設你有 1000 個參數，Hessian 就是 1000×1000 的矩陣，記錄每對參數之間的「交叉曲率」。</p>
+      </div>
+    </div>
+    <div class="step rv">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <h3>Eigenvalue 的角色</h3>
+        <p>Hessian 的 eigenvalue 把曲率拆成幾個獨立方向。每個方向的 eigenvalue 告訴你那個方向是往上彎（正）還是往下彎（負）。</p>
+      </div>
+    </div>
+    <div class="callout orange rv">
+      <span class="tag tag-k">記住這句話</span>
+      Hessian 的 eigenvalue 全正 → 谷底；全負 → 山頂；正負都有 → 鞍點（Saddle Point）
+    </div>
+  </div>
+</div>
+
+<!-- ════════════════════════════════
+     7. Eigenvalue rules
+════════════════════════════════ -->
+<div class="slide slide-content" data-index="7">
+  <div class="ss">
+    <div class="kicker rv">核心判斷法則</div>
+    <h2 class="rv">用 Eigenvalue 判斷 Critical Point 類型</h2>
+    <div class="card gb rv" style="margin-bottom:14px;">
+      <div class="erow"><span class="epill ep-pos">λ₁ > 0</span><span class="epill ep-pos">λ₂ > 0</span><span class="epill ep-pos">λ₃ > 0</span><span style="color:var(--muted);font-size:.8rem;">…全正</span></div>
+      <h3 style="margin-top:10px;">Local Minima</h3>
+      <p style="font-size:.86rem;">H 是 positive definite（正定矩陣），每個方向都往上彎，這裡就是谷底。</p>
+      <div class="mbox green" style="margin-top:8px;font-size:.84rem;">
+        $(\theta-\theta^*)^T H (\theta-\theta^*) > 0$ 對所有方向成立 $\Rightarrow L(\theta) > L(\theta^*)$
+      </div>
+    </div>
+    <div class="card-row rv">
+      <div class="card rb">
+        <div class="erow"><span class="epill ep-neg">λ₁ < 0</span><span class="epill ep-neg">λ₂ < 0</span><span style="color:var(--muted);font-size:.78rem;">…全負</span></div>
+        <h3 style="margin-top:8px;">Local Maxima</h3>
+        <p style="font-size:.84rem;">H 是 negative definite，每個方向往下彎，在山頂。</p>
+      </div>
+      <div class="card ob">
+        <div class="erow"><span class="epill ep-pos">λ₁ > 0</span><span class="epill ep-neg">λ₂ < 0</span><span style="color:var(--muted);font-size:.78rem;">正負都有</span></div>
+        <h3 style="margin-top:8px;">Saddle Point</h3>
+        <p style="font-size:.84rem;">某些方向往上，某些往下 → 馬鞍形。</p>
+      </div>
+    </div>
+    <div class="callout rv" style="margin-top:12px;">
+      <span class="tag tag-k">好消息</span>
+      Saddle Point 雖然 Gradient = 0，但沿著<span class="hl-red">負 eigenvalue 對應的 eigenvector 方向</span>移動，就能讓 Loss 下降，從鞍點脫身！
+    </div>
+  </div>
+</div>
+
+<!-- ════════════════════════════════
+     8. QUIZ 2
+════════════════════════════════ -->
+<div class="slide slide-title" data-index="8" data-quiz="q2">
+  <div class="quiz-card rv">
+    <div class="quiz-badge">🎓 隨堂測驗 2 / 3</div>
+    <div class="quiz-q">某 Critical Point 的 Hessian 算出三個 Eigenvalue：<strong>+2、−1、+3</strong>。這個點是？</div>
+    <div class="quiz-opts" id="q2-opts">
+      <div class="qopt" onclick="selectOpt('q2',0)"><div class="qopt-letter">A</div>Local Minima（損失從這裡只能往上）</div>
+      <div class="qopt" onclick="selectOpt('q2',1)"><div class="qopt-letter">B</div>Local Maxima（損失從這裡只能往下）</div>
+      <div class="qopt" onclick="selectOpt('q2',2)" data-correct="true"><div class="qopt-letter">C</div>Saddle Point（有正有負 eigenvalue，可以逃）</div>
+      <div class="qopt" onclick="selectOpt('q2',3)"><div class="qopt-letter">D</div>Global Minima（全局最低點，Training 完成）</div>
+    </div>
+    <button class="quiz-btn quiz-check" id="q2-btn" onclick="checkQuiz('q2')" disabled>確認答案</button>
+    <div class="quiz-fb" id="q2-fb">
+      <div class="quiz-verdict" id="q2-verdict"></div>
+      <div class="quiz-explanation" id="q2-exp"></div>
+      <div class="next-btn-wrap"><button class="quiz-btn quiz-next" onclick="navigate(1)">繼續下一頁 →</button></div>
+    </div>
+  </div>
+</div>
+
+<!-- ════════════════════════════════
+     9. Example calculation
+════════════════════════════════ -->
+<div class="slide slide-content" data-index="9">
+  <div class="ss">
+    <div class="kicker rv">具體計算範例</div>
+    <h2 class="rv">以 $L = (1 - \theta_1\theta_2)^2$ 為例</h2>
+    <p class="rv" style="color:var(--muted);margin-bottom:16px;">讓我們跟著老師的例子算一遍，看 Hessian 怎麼告訴我們答案。</p>
+    <div class="card rv">
+      <h3>Step 1：找 Critical Point</h3>
+      <div class="mbox" style="margin:8px 0;font-size:.88rem;">
+        $$\frac{\partial L}{\partial \theta_1} = 2(1 - \theta_1\theta_2)(-\theta_2) = 0 \qquad \frac{\partial L}{\partial \theta_2} = 2(1 - \theta_1\theta_2)(-\theta_1) = 0$$
+      </div>
+      <p style="font-size:.86rem;">解出：$\theta_1 = 0, \theta_2 = 0$ 是 Critical Point，此時 $L = 1$。</p>
+    </div>
+    <div class="card rv" style="margin-top:12px;">
+      <h3>Step 2：算 Hessian（在 $\theta_1=0, \theta_2=0$）</h3>
+      <div class="mbox" style="margin:8px 0;font-size:.88rem;">
+        $$H = \begin{pmatrix} 0 & -2 \\ -2 & 0 \end{pmatrix}$$
+      </div>
+    </div>
+    <div class="card rv" style="margin-top:12px;">
+      <h3>Step 3：求 Eigenvalue → 判斷類型</h3>
+      <div class="mbox" style="margin:8px 0;font-size:.88rem;">
+        $$\lambda_1 = +2, \quad \lambda_2 = -2$$
+      </div>
+      <div class="erow" style="margin:8px 0;">
+        <span class="epill ep-pos">λ₁ = +2</span>
+        <span class="epill ep-neg">λ₂ = −2</span>
+        <span style="color:var(--accent2);font-weight:600;font-size:.9rem;">正負都有 → Saddle Point!</span>
+      </div>
+      <p style="font-size:.86rem;">對應 $\lambda_2 = -2$ 的 eigenvector 是 $v = \begin{pmatrix}1\\1\end{pmatrix}$，沿這方向走就能降低 Loss！</p>
+    </div>
+    <div class="callout green rv">沿 $(1, 1)$ 方向移動，Loss 就從鞍點往下降了。Saddle Point 是可以逃的。</div>
+  </div>
+</div>
+
+<!-- ════════════════════════════════
+     10. Escape + End of Warning
+════════════════════════════════ -->
+<div class="slide slide-content" data-index="10">
+  <div class="ss">
+    <div class="kicker rv">結論整理</div>
+    <h2 class="rv">從 Saddle Point 脫身</h2>
+    <div class="wbadge rv">End of Warning — 數學部分結束</div>
+    <div class="card gb rv">
+      <h3>理論方法（不常在實務用）</h3>
+      <div class="step" style="margin-top:12px;">
+        <div class="step-num">1</div>
+        <div class="step-body"><p>計算 Hessian $H$ 的 eigenvalue 和 eigenvector</p></div>
+      </div>
+      <div class="step">
+        <div class="step-num">2</div>
+        <div class="step-body"><p>找到負 eigenvalue 對應的 eigenvector $u$</p></div>
+      </div>
+      <div class="step">
+        <div class="step-num">3</div>
+        <div class="step-body">
+          <p>更新參數：$\theta = \theta^* + u$，Loss 就下降了</p>
+          <div class="mbox green" style="margin-top:8px;font-size:.86rem;">
+            $$L(\theta^* + u) \approx L(\theta^*) + \frac{1}{2}u^T H u = L(\theta^*) + \frac{\lambda}{2}\|u\|^2 < L(\theta^*)$$
+            <p style="font-size:.78rem;color:var(--muted);margin-top:4px;">因為 $\lambda < 0$，所以這一項是負的，Loss 下降</p>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="callout orange rv">
+      <span class="tag tag-w">但實際上</span>
+      算 Hessian 的 eigenvalue 成本很高，大型網路幾乎不用。後面介紹效率更高的替代方案（Batch、Momentum）。
+    </div>
+    <div class="callout rv">
+      <span class="tag tag-k">重點</span>
+      Saddle Point 並不可怕，是可以<strong>逃出去</strong>的。真正的 Local Minima 在高維空間裡其實很稀少。
+    </div>
+  </div>
+</div>
+
+<!-- ════════════════════════════════
+     11. High-dim intuition
+════════════════════════════════ -->
+<div class="slide slide-content" data-index="11">
+  <div class="ss">
+    <div class="kicker rv">高維直覺</div>
+    <h2 class="rv">為什麼 Local Minima 在高維空間很稀少？</h2>
+    <p class="rv" style="color:var(--muted);margin-bottom:18px;">這是整堂課最有趣的地方。讓我們用直覺理解。</p>
+    <div class="card rv">
+      <h3>要成為 Local Minima 的條件</h3>
+      <p style="margin-top:8px;font-size:.9rem;">
+        一個點要成為 Local Minima，需要<span class="highlight">所有方向</span>的 eigenvalue 都是正的。
+      </p>
+      <div style="display:flex;gap:10px;align-items:flex-end;height:110px;margin-top:14px;padding-bottom:4px;">
+        <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:5px;">
+          <div style="background:rgba(111,247,196,.3);border:1px solid var(--accent3);height:80px;width:100%;border-radius:6px 6px 0 0;display:flex;align-items:center;justify-content:center;font-size:.72rem;color:var(--accent3);text-align:center;padding:4px;">2 個方向<br>都要正</div>
+          <div style="font-size:.72rem;color:var(--muted);">2D（容易）</div>
+        </div>
+        <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:5px;">
+          <div style="background:rgba(247,162,111,.25);border:1px solid var(--accent2);height:50px;width:100%;border-radius:6px 6px 0 0;display:flex;align-items:center;justify-content:center;font-size:.7rem;color:var(--accent2);text-align:center;padding:4px;">100 個方向<br>都要正</div>
+          <div style="font-size:.72rem;color:var(--muted);">100D（難）</div>
+        </div>
+        <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:5px;">
+          <div style="background:rgba(247,111,142,.2);border:1px solid var(--danger);height:22px;width:100%;border-radius:6px 6px 0 0;display:flex;align-items:center;justify-content:center;font-size:.65rem;color:var(--danger);text-align:center;padding:2px;">10000D</div>
+          <div style="font-size:.72rem;color:var(--muted);">10000D（極難）</div>
+        </div>
+      </div>
+    </div>
+    <div class="callout orange rv" style="margin-top:14px;">
+      <span class="tag tag-k">類比</span>
+      在一條一維馬路上挖陷阱，容易被踩到。但在 10000 個維度的空間，幾乎不可能每個方向都是牆。
+    </div>
+    <div class="card rv" style="margin-top:12px;">
+      <h3>實驗數據支持這個直覺</h3>
+      <p style="font-size:.87rem;margin-top:8px;">研究者訓練網路直到收斂，計算 Hessian eigenvalue。結果：<strong>幾乎所有 critical point 都是 Saddle Point</strong>，Loss 越低的 critical point 越接近真的 Local Minima（但仍不是真正的 local minima）。</p>
+    </div>
+    <div class="callout green rv">所以訓練卡住，問題不是 Local Minima，而是 Saddle Point 或 Gradient 很小的 Plateau（平原地帶）。</div>
+  </div>
+</div>
+
+<!-- ════════════════════════════════
+     12. Stage summary
+════════════════════════════════ -->
+<div class="slide slide-title" data-index="12">
+  <div class="kicker rv">階段小結</div>
+  <h1 class="rv" style="font-size:2.1rem;">Critical Point 重點回顧</h1>
+  <div class="card-row rv" style="max-width:700px;margin-top:22px;">
+    <div class="card ab" style="text-align:center;">
+      <div style="font-size:1.7rem;margin-bottom:7px;">①</div>
+      <p>Gradient = 0 的點統稱 <span class="highlight">Critical Point</span></p>
+    </div>
+    <div class="card ab" style="text-align:center;">
+      <div style="font-size:1.7rem;margin-bottom:7px;">②</div>
+      <p>Hessian 的 <span class="hl-blue">Eigenvalue</span>：全正=谷底，全負=山頂，正負混=鞍點</p>
+    </div>
+    <div class="card ab" style="text-align:center;">
+      <div style="font-size:1.7rem;margin-bottom:7px;">③</div>
+      <p>高維網路中 <span class="hl-red">Local Minima 很罕見</span>，Saddle Point 才是主角</p>
+    </div>
+  </div>
+  <div class="callout rv" style="max-width:580px;margin-top:22px;text-align:left;">
+    <span class="tag tag-k">接下來</span>
+    進入實用技巧：<strong>Batch size</strong> 和 <strong>Momentum</strong>，這兩個方法可以幫助模型更容易跳過 Saddle Point。
+  </div>
+</div>
+
+<!-- ════════════════════════════════
+     13. Batch concept
+════════════════════════════════ -->
+<div class="slide slide-content" data-index="13">
+  <div class="ss">
+    <div class="kicker rv">訓練技巧 (一)</div>
+    <h2 class="rv">Batch Size 是什麼？</h2>
+    <p class="rv" style="color:var(--muted);margin-bottom:18px;">先確認你知道「一次更新」是在看多少筆資料。</p>
+    <div class="step rv">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h3>把資料切成一份一份</h3>
+        <p>有 $N$ 筆資料，每次更新只看 $B$ 筆（一個 batch），計算 Loss 並更新參數。</p>
+      </div>
+    </div>
+    <div class="step rv">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <h3>一個 Epoch = 把所有 batch 都看過一遍</h3>
+        <div class="mbox" style="margin:8px 0;font-size:.9rem;text-align:center;">每個 epoch 更新次數 $= \dfrac{N}{B}$ 次</div>
+      </div>
+    </div>
+    <div class="card-row rv" style="margin-top:8px;">
+      <div class="card" style="text-align:center;border-color:var(--accent3);">
+        <h3>Full Batch（$B = N$）</h3>
+        <p style="font-size:.84rem;margin-top:7px;color:var(--muted);">每次看所有資料才更新一次</p>
+        <p style="margin-top:7px;">穩定但每次更新很慢</p>
+      </div>
+      <div class="card" style="text-align:center;border-color:var(--accent2);">
+        <h3>Small Batch（$B \ll N$）</h3>
+        <p style="font-size:.84rem;margin-top:7px;color:var(--muted);">每次只看少量資料就更新</p>
+        <p style="margin-top:7px;">快，但估計有雜訊（noisy）</p>
+      </div>
+    </div>
+    <div class="callout rv">
+      <span class="tag tag-k">關鍵</span>
+      Batch size 是個 hyperparameter，不同大小對訓練品質有出人意料的影響。
+    </div>
+  </div>
+</div>
+
+<!-- ════════════════════════════════
+     14. Small vs Large Batch
+════════════════════════════════ -->
+<div class="slide slide-content" data-index="14">
+  <div class="ss">
+    <div class="kicker rv">訓練技巧 (一)</div>
+    <h2 class="rv">Small Batch vs Large Batch 全面比較</h2>
+    <div class="callout orange rv" style="margin-bottom:14px;">
+      <span class="tag tag-w">結論先說</span>
+      Small Batch 在 Optimization 和 Generalization 上<strong>兩個都比 Large Batch 好</strong>，但也有代價。
+    </div>
+    <div class="card rv">
+      <table class="cmp">
+        <thead><tr><th>比較項目</th><th>Small Batch</th><th>Large Batch</th></tr></thead>
+        <tbody>
+          <tr><td>每次更新速度（無平行）</td><td class="gd">快</td><td class="bd">慢</td></tr>
+          <tr><td>每次更新速度（有 GPU）</td><td>差不多</td><td>差不多</td></tr>
+          <tr><td>每個 Epoch 所需時間</td><td class="bd">較慢（更新次數多）</td><td class="gd">較快</td></tr>
+          <tr><td>Gradient 穩定性</td><td>Noisy（吵）</td><td>Stable（穩）</td></tr>
+          <tr><td>Optimization（訓練表現）</td><td class="gd">更好</td><td class="bd">較差</td></tr>
+          <tr><td>Generalization（測試表現）</td><td class="gd">更好</td><td class="bd">較差</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="callout red rv" style="margin-top:14px;">
+      <span class="tag tag-w">反直覺重點</span>
+      Large Batch 梯度估計更精確，但訓練結果反而更差。這不是 bug，原因和 Saddle Point、Flat Minima 有關。
+    </div>
+  </div>
+</div>
+
+<!-- ════════════════════════════════
+     15. Why Noisy Better
+════════════════════════════════ -->
+<div class="slide slide-content" data-index="15">
+  <div class="ss">
+    <div class="kicker rv">反直覺解釋</div>
+    <h2 class="rv">為什麼「吵」的更新反而更好？</h2>
+    <p class="rv" style="color:var(--muted);margin-bottom:16px;">Gradient 估計不精確，怎麼反而訓練更好？</p>
+    <div class="card rv">
+      <h3>和 Saddle Point 的關係</h3>
+      <p style="margin-top:8px;font-size:.9rem;">Large Batch 的 gradient 很準，遇到 Saddle Point 就直直卡住。Small Batch 的 gradient 有雜訊，每次用稍微不同的 Loss 估計，反而比較容易<strong>隨機抖動跳過去</strong>。</p>
+      <svg viewBox="0 0 500 120" style="width:100%;height:120px;margin-top:10px;">
+        <text x="10" y="13" fill="#8890aa" font-size="10">Full Batch：卡住</text>
+        <path d="M 30 80 C 70 80 80 110 120 110 C 148 110 154 62 170 60" stroke="#f76f8e" stroke-width="2" fill="none" stroke-dasharray="4,3"/>
+        <circle cx="170" cy="60" r="5" fill="#f76f8e"/>
+        <text x="162" y="50" fill="#f76f8e" font-size="9">卡住</text>
+        <text x="255" y="13" fill="#8890aa" font-size="10">Small Batch：抖動跳過</text>
+        <path d="M 255 80 C 295 80 305 110 345 110 C 370 110 374 65 385 60 C 393 56 410 62 435 38" stroke="#6ff7c4" stroke-width="2" fill="none"/>
+        <circle cx="385" cy="60" r="4" fill="#f7a26f" opacity=".7"/>
+        <circle cx="435" cy="38" r="5" fill="#6ff7c4"/>
+        <text x="428" y="29" fill="#6ff7c4" font-size="9">繼續降</text>
+      </svg>
+    </div>
+    <div class="card rv" style="margin-top:12px;">
+      <h3>Flat Minima vs Sharp Minima</h3>
+      <div class="card-row" style="margin-top:10px;gap:10px;">
+        <div class="card gb" style="padding:12px;">
+          <h3>Flat Minima（寬谷）</h3>
+          <p style="font-size:.82rem;">Testing Loss 稍微偏移，仍在低谷，Generalization 好。Small Batch 傾向找到這裡。</p>
+        </div>
+        <div class="card rb" style="padding:12px;">
+          <h3>Sharp Minima（尖谷）</h3>
+          <p style="font-size:.82rem;">Testing Loss 稍微偏移就爆炸，Generalization 差。Large Batch 傾向找到這裡。</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ════════════════════════════════
+     16. Momentum concept
+════════════════════════════════ -->
+<div class="slide slide-content" data-index="16">
+  <div class="ss">
+    <div class="kicker rv">訓練技巧 (二)</div>
+    <h2 class="rv">Momentum：讓更新有「慣性」</h2>
+    <p class="rv" style="color:var(--muted);margin-bottom:18px;">還記得物理課的慣性定律？Momentum 就是把這個概念搬進梯度下降。</p>
+    <div class="card-row rv">
+      <div class="card rb">
+        <h3>普通 Gradient Descent</h3>
+        <p style="font-size:.87rem;margin-top:7px;">每一步只看當下 gradient，遇到 gradient = 0 就完全停住。</p>
+        <div class="mbox" style="margin-top:9px;font-size:.87rem;">$$\theta_{t+1} = \theta_t - \eta \cdot g_t$$</div>
+      </div>
+      <div class="card gb">
+        <h3>Gradient Descent + Momentum</h3>
+        <p style="font-size:.87rem;margin-top:7px;">不只看當下 gradient，也把<strong>之前所有步的移動慣性</strong>算進去。</p>
+        <div class="mbox green" style="margin-top:9px;font-size:.87rem;">
+          $$m_t = \lambda m_{t-1} - \eta \cdot g_t$$
+          $$\theta_{t+1} = \theta_t + m_t$$
+        </div>
+      </div>
+    </div>
+    <div class="callout rv" style="margin-top:14px;">
+      <span class="tag tag-k">白話文</span>
+      $m_t$ 就是「之前所有 gradient 的加權總和」。就像球滾下坡，積累了速度，就算某點坡度是 0，球也不會立刻停，靠慣性繼續滾。
+    </div>
+    <div class="step rv"><div class="step-num">1</div><div class="step-body"><p>$m_0 = 0$（一開始靜止）</p></div></div>
+    <div class="step rv"><div class="step-num">2</div><div class="step-body"><p>$m_t = \lambda m_{t-1} - \eta g_t$（前一步慣性 + 當前 gradient）</p></div></div>
+    <div class="step rv"><div class="step-num">3</div><div class="step-body"><p>用 $m_t$ 更新參數，不是直接用 $g_t$</p></div></div>
+  </div>
+</div>
+
+<!-- ════════════════════════════════
+     17. Momentum effect
+════════════════════════════════ -->
+<div class="slide slide-content" data-index="17">
+  <div class="ss">
+    <div class="kicker rv">Momentum 效果</div>
+    <h2 class="rv">Momentum 為什麼能幫助跳過障礙？</h2>
+    <div class="card rv">
+      <h3>視覺化理解</h3>
+      <svg viewBox="0 0 540 150" style="width:100%;height:150px;margin-top:10px;">
+        <path d="M 20 45 C 60 45 72 118 112 118 C 142 118 152 75 172 70 C 192 65 212 118 252 118 C 292 118 312 36 372 28 C 412 22 480 75 505 65" stroke="#2a2d3e" stroke-width="1.5" fill="none"/>
+        <circle cx="75" cy="58" r="5" fill="#f76f8e"/>
+        <circle cx="95" cy="88" r="5" fill="#f76f8e"/>
+        <circle cx="110" cy="116" r="5" fill="#f76f8e"/>
+        <circle cx="140" cy="120" r="5" fill="#f76f8e"/>
+        <circle cx="162" cy="73" r="4" fill="#f76f8e" opacity=".4"/>
+        <text x="20" y="140" fill="#f76f8e" font-size="10">Gradient Descent（容易卡鞍點）</text>
+        <circle cx="292" cy="72" r="5" fill="#6ff7c4"/>
+        <circle cx="322" cy="47" r="5" fill="#6ff7c4"/>
+        <circle cx="357" cy="28" r="5" fill="#6ff7c4"/>
+        <circle cx="392" cy="23" r="5" fill="#6ff7c4"/>
+        <circle cx="432" cy="38" r="5" fill="#6ff7c4"/>
+        <path d="M 292 72 L 322 47 L 357 28 L 392 23 L 432 38" stroke="#6ff7c4" stroke-width="1.5" fill="none"/>
+        <text x="285" y="140" fill="#6ff7c4" font-size="10">Momentum（慣性飛越鞍點）</text>
+      </svg>
+    </div>
+    <div class="card-row rv" style="margin-top:12px;">
+      <div class="card ab">
+        <h3>幫助跳過 Saddle Point</h3>
+        <p style="font-size:.87rem;margin-top:7px;">即使在 gradient = 0 的鞍點，Momentum 提供的累積速度讓參數繼續移動，衝過鞍點。</p>
+      </div>
+      <div class="card gb">
+        <h3>幫助跳過 Plateau</h3>
+        <p style="font-size:.87rem;margin-top:7px;">在梯度很小的平坦地帶，Momentum 讓更新不完全停下來，繼續緩慢前進。</p>
+      </div>
+    </div>
+    <div class="callout orange rv">
+      <span class="tag tag-k">直覺</span>
+      Momentum 就是：「我知道這裡暫時是平的，但我之前的衝勁還在，繼續走！」
+    </div>
+  </div>
+</div>
+
+<!-- ════════════════════════════════
+     18. QUIZ 3
+════════════════════════════════ -->
+<div class="slide slide-title" data-index="18" data-quiz="q3">
+  <div class="quiz-card rv">
+    <div class="quiz-badge">🎓 隨堂測驗 3 / 3</div>
+    <div class="quiz-q">以下哪個組合，訓練神經網路時<strong>最不容易</strong>卡在 Saddle Point？</div>
+    <div class="quiz-opts" id="q3-opts">
+      <div class="qopt" onclick="selectOpt('q3',0)"><div class="qopt-letter">A</div>Large Batch + 無 Momentum（穩定更新，不浪費計算量）</div>
+      <div class="qopt" onclick="selectOpt('q3',1)" data-correct="true"><div class="qopt-letter">B</div>Small Batch + Momentum（noisy 梯度 + 慣性，雙重幫助）</div>
+      <div class="qopt" onclick="selectOpt('q3',2)"><div class="qopt-letter">C</div>Full Batch + 極大 Learning Rate（用大步伐強行跨越）</div>
+      <div class="qopt" onclick="selectOpt('q3',3)"><div class="qopt-letter">D</div>Small Batch + 無 Momentum（只有 noisy，沒有慣性）</div>
+    </div>
+    <button class="quiz-btn quiz-check" id="q3-btn" onclick="checkQuiz('q3')" disabled>確認答案</button>
+    <div class="quiz-fb" id="q3-fb">
+      <div class="quiz-verdict" id="q3-verdict"></div>
+      <div class="quiz-explanation" id="q3-exp"></div>
+      <div class="next-btn-wrap"><button class="quiz-btn quiz-next" onclick="navigate(1)">查看課程總結 →</button></div>
+    </div>
+  </div>
+</div>
+
+<!-- ════════════════════════════════
+     19. Final summary
+════════════════════════════════ -->
+<div class="slide slide-content" data-index="19">
+  <div class="ss">
+    <div class="kicker rv">課程總結</div>
+    <h2 class="rv">今天學了什麼？</h2>
+    <div class="card ab rv" style="margin-bottom:12px;">
+      <h3>第一件事：Critical Point 不只是 Local Minima</h3>
+      <ul class="clean" style="margin-top:10px;">
+        <li>Gradient = 0 的點統稱 Critical Point</li>
+        <li>包含 Local Minima、Local Maxima、Saddle Point 三種</li>
+        <li>用 Hessian 的 Eigenvalue 可以判斷類型</li>
+      </ul>
+    </div>
+    <div class="card gb rv" style="margin-bottom:12px;">
+      <h3>第二件事：高維空間裡 Saddle Point 才是主角</h3>
+      <ul class="clean" style="margin-top:10px;">
+        <li>維度越高，所有方向都是「谷底」的概率越低</li>
+        <li>實驗顯示神經網路幾乎到不了真正的 Local Minima</li>
+        <li>大多是 Saddle Point 或 Gradient 很小的 Plateau</li>
+      </ul>
+    </div>
+    <div class="card ob rv" style="margin-bottom:12px;">
+      <h3>第三件事：兩個實用技巧</h3>
+      <ul class="clean" style="margin-top:10px;">
+        <li>Small Batch：noisy 更新有助跳過 Saddle Point，且 Generalization 更好</li>
+        <li>Momentum：累積歷史移動方向，有「慣性」可以衝過障礙</li>
+      </ul>
+    </div>
+    <div class="callout green rv">
+      <span class="tag tag-k">一句話精華</span>
+      訓練卡住多半不是 Local Minima 的問題，是 Saddle Point 或 Plateau。Small Batch + Momentum 是最常用的解法。
+    </div>
+    <div class="card rv" style="margin-top:12px;text-align:center;">
+      <p style="color:var(--muted);font-size:.87rem;">想繼續深入？</p>
+      <p style="margin-top:8px;font-size:.9rem;">
+        <a href="https://www.youtube.com/watch?v=QW6uINn7uGk" target="_blank" style="color:var(--accent);text-decoration:none;">李宏毅老師 2021 ML 課程影片</a>
+        &nbsp;·&nbsp;
+        <a href="https://arxiv.org/abs/1609.04836" target="_blank" style="color:var(--accent3);text-decoration:none;">Sharp/Flat Minima 論文</a>
+      </p>
+    </div>
+  </div>
+</div>
+
+</div><!-- #slides -->
+
+<!-- Navigation -->
+<div id="nav">
+  <button class="nbtn" id="btn-prev" onclick="navigate(-1)" disabled>← 上一頁</button>
+  <div style="display:flex;flex-direction:column;align-items:center;gap:6px;">
+    <span id="ctr">1 / 20</span>
+    <div id="dots"></div>
+  </div>
+  <button class="nbtn" id="btn-next" onclick="navigate(1)">下一頁 →</button>
+</div>
+</div><!-- #app -->
+
+<script>
+/* ══════════════════════════════════════════════
+   NAVIGATION
+══════════════════════════════════════════════ */
+const slides = document.querySelectorAll('.slide');
+const TOTAL  = slides.length;
+let current  = 0;
+
+const dotsEl = document.getElementById('dots');
+slides.forEach((s, i) => {
+  const d = document.createElement('div');
+  d.className = 'dot' + (i === 0 ? ' active' : '') + (s.dataset.quiz ? ' quiz-dot' : '');
+  d.title = s.dataset.quiz ? `測驗 ${i+1}` : `第 ${i+1} 頁`;
+  d.onclick = () => goTo(i);
+  dotsEl.appendChild(d);
+});
+
+function goTo(idx) {
+  if (idx < 0 || idx >= TOTAL) return;
+  const prev = current;
+  slides[prev].classList.remove('active');
+  slides[prev].classList.add('exit-left');
+  setTimeout(() => slides[prev].classList.remove('exit-left'), 460);
+  current = idx;
+  slides[current].classList.add('active');
+  document.querySelectorAll('.dot').forEach((d,i) => d.classList.toggle('active', i===current));
+  document.getElementById('ctr').textContent = `${current+1} / ${TOTAL}`;
+  document.getElementById('btn-prev').disabled = current === 0;
+  document.getElementById('btn-next').disabled = current === TOTAL-1;
+  document.getElementById('progress-bar').style.width = ((current+1)/TOTAL*100).toFixed(1)+'%';
+  if (window.renderMathInElement) renderMathInElement(slides[current], {delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}]});
+  onSlideActivated(current);
+}
+function navigate(dir) { goTo(current + dir); }
+
+document.addEventListener('keydown', e => {
+  if (e.key==='ArrowRight'||e.key==='ArrowDown') navigate(1);
+  if (e.key==='ArrowLeft' ||e.key==='ArrowUp')  navigate(-1);
+});
+let tx=0;
+document.addEventListener('touchstart', e => { tx = e.touches[0].clientX; });
+document.addEventListener('touchend',   e => { const dx=e.changedTouches[0].clientX-tx; if(Math.abs(dx)>50) navigate(dx<0?1:-1); });
+document.getElementById('progress-bar').style.width = (1/TOTAL*100).toFixed(1)+'%';
+
+
+/* ══════════════════════════════════════════════
+   QUIZ LOGIC
+══════════════════════════════════════════════ */
+const quizState = {};
+
+const QUIZ_DATA = {
+  q1: {
+    correct: 2,
+    explanations: {
+      right: '完全正確！Gradient = 0 的點統稱 Critical Point，底下有三種成員：Local Minima（四面八方都是上坡）、Local Maxima（四面八方都是下坡）、Saddle Point（某些方向上坡、某些下坡）。要判斷是哪種，需要看 Hessian 的 Eigenvalue。',
+      wrong: '不對喔！Gradient = 0 只告訴我們走到了 Critical Point，但沒告訴我們是哪種類型。正確答案是 C：Critical Point 包含三種類型，需要用 Hessian 的 Eigenvalue 進一步判斷。'
+    }
+  },
+  q2: {
+    correct: 2,
+    explanations: {
+      right: '答對了！有正（+2、+3）也有負（−1）的 eigenvalue，代表某些方向往上彎、某些方向往下彎，就是 Saddle Point 的形狀！可以沿著 eigenvalue = −1 對應的 eigenvector 方向移動，讓 Loss 下降。',
+      wrong: '不對喔！判斷規則是：全正 eigenvalue → Local Minima；全負 → Local Maxima；有正有負 → Saddle Point。這題的 +2、−1、+3 有正有負，所以是 Saddle Point（答案 C）。'
+    }
+  },
+  q3: {
+    correct: 1,
+    explanations: {
+      right: '完全正確！Small Batch 的 noisy gradient 估計幫助模型「抖動」跳過 Saddle Point，而 Momentum 的慣性讓模型在 gradient 很小時也能繼續移動。兩個技巧結合，是目前最常用的訓練策略。',
+      wrong: '不對喔！最佳組合是 B：Small Batch + Momentum。Small Batch 的 noisy 更新有助於跳過鞍點，Momentum 提供慣性繼續移動。兩個一起用，效果最好。Large Batch 雖然梯度估計準確，但反而容易被 Sharp Minima 和 Saddle Point 困住。'
+    }
+  }
+};
+
+function selectOpt(qid, idx) {
+  if (quizState[qid] && quizState[qid].answered) return;
+  quizState[qid] = quizState[qid] || {};
+  quizState[qid].selected = idx;
+  document.querySelectorAll(`#${qid}-opts .qopt`).forEach((el,i) => {
+    el.classList.toggle('selected', i === idx);
+  });
+  document.getElementById(`${qid}-btn`).disabled = false;
+}
+
+function checkQuiz(qid) {
+  const state = quizState[qid];
+  if (!state || state.selected === undefined) return;
+  state.answered = true;
+
+  const data = QUIZ_DATA[qid];
+  const isCorrect = state.selected === data.correct;
+
+  const opts = document.querySelectorAll(`#${qid}-opts .qopt`);
+  opts.forEach((el, i) => {
+    el.onclick = null;
+    if (i === data.correct) el.classList.add('correct-ans');
+    else if (i === state.selected && !isCorrect) el.classList.add('wrong-ans');
+  });
+
+  const fb = document.getElementById(`${qid}-fb`);
+  const verdict = document.getElementById(`${qid}-verdict`);
+  const exp = document.getElementById(`${qid}-exp`);
+
+  fb.classList.add('show');
+  fb.classList.add(isCorrect ? 'correct-fb' : 'wrong-fb');
+  verdict.textContent = isCorrect ? '🎉 答對了！' : '❌ 答錯了，來看看正確答案';
+  verdict.style.color = isCorrect ? 'var(--accent3)' : 'var(--danger)';
+  exp.textContent = isCorrect ? data.explanations.right : data.explanations.wrong;
+
+  document.getElementById(`${qid}-btn`).disabled = true;
+}
+
+
+/* ══════════════════════════════════════════════
+   3D SCENES — Pure Canvas 2D renderer
+   No external libs. Painter's algorithm + perspective projection.
+══════════════════════════════════════════════ */
+const sceneReg = {};
+
+/* ── Color maps ── */
+function heatBowl(t) {
+  // dark green → yellow-green → orange
+  if (t < 0.5) { const s=t/0.5; return [s*0.6, 0.5+s*0.4, 0.15]; }
+  else          { const s=(t-0.5)/0.5; return [0.6+s*0.35, 0.9-s*0.5, 0.1]; }
+}
+function heatSaddle(t) {
+  // deep blue → steel → light cyan
+  if (t < 0.5) { const s=t/0.5; return [s*0.25, s*0.45+0.08, 0.5+s*0.3]; }
+  else          { const s=(t-0.5)/0.5; return [0.25+s*0.5, 0.53+s*0.35, 0.8+s*0.18]; }
+}
+
+/* ── Surface3D: pure Canvas 2D painter's-algorithm renderer ── */
+class Surface3D {
+  constructor(canvasId, func, colorFn, opts={}) {
+    this.canvas  = document.getElementById(canvasId);
+    this.func    = func;
+    this.colorFn = colorFn;
+    this.N       = opts.N    || 30;
+    this.SIZE    = opts.SIZE || 1.5;
+    this.yScale  = opts.yScale || 0.55;
+    this.rotX    = opts.rotX || -0.28;
+    this.rotY    = opts.rotY || -0.5;
+    this.markers = opts.markers || []; // [[x,y,z], ...]
+    this.arrows  = opts.arrows  || []; // [[ox,oy,oz, dx,dy,dz, color], ...]
+    this._drag   = false;
+    this._lx = 0; this._ly = 0;
+    this._autoRaf = null;
+
+    this._buildGrid();
+    this._attachEvents();
+    this._syncCanvasSize();
+    this.draw();
+    this._autoRotate(3500); // spin for 3.5 s then stop
+  }
+
+  _syncCanvasSize() {
+    const c = this.canvas;
+    const W = c.clientWidth  || 300;
+    const H = c.clientHeight || 220;
+    if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+  }
+
+  _buildGrid() {
+    const {N, SIZE, func, yScale} = this;
+    this._pts = [];
+    for (let i=0; i<=N; i++)
+      for (let j=0; j<=N; j++) {
+        const x = (i/N*2-1)*SIZE, z = (j/N*2-1)*SIZE;
+        this._pts.push([x, func(x,z)*yScale, z]);
+      }
+    const ys = this._pts.map(p=>p[1]);
+    this._yMin = Math.min(...ys);
+    this._yMax = Math.max(...ys);
+  }
+
+  _project([x,y,z]) {
+    const cx=Math.cos(this.rotX), sx=Math.sin(this.rotX);
+    const cy=Math.cos(this.rotY), sy=Math.sin(this.rotY);
+    const x1 = x*cy + z*sy,  z1 = -x*sy + z*cy;
+    const y2 = y*cx - z1*sx, z2 =  y*sx + z1*cx;
+    const W  = this.canvas.width, H = this.canvas.height;
+    const sc = Math.min(W,H)*0.27;
+    const d  = 5.5;
+    const s  = sc*d/(d+z2+2.2);
+    return [W/2 + x1*s, H/2 - y2*s, z2];
+  }
+
+  draw() {
+    this._syncCanvasSize();
+    const {canvas, _pts:pts, N, _yMin:yMin, _yMax:yMax} = this;
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // Project all points
+    const p2 = pts.map(p => this._project(p));
+
+    // Build & depth-sort quads
+    const quads = [];
+    for (let i=0; i<N; i++)
+      for (let j=0; j<N; j++) {
+        const a=i*(N+1)+j, b=a+1, c=a+(N+1), d=c+1;
+        const yA = (pts[a][1]+pts[b][1]+pts[c][1]+pts[d][1])/4;
+        const zD = (p2[a][2]+p2[b][2]+p2[c][2]+p2[d][2])/4;
+        quads.push({a,b,c,d,yA,zD});
+      }
+    quads.sort((q1,q2)=>q2.zD-q1.zD); // back-to-front
+
+    // Draw quads with simple diffuse shading
+    const lx=0.45, ly=0.82, lz=0.35, ll=Math.sqrt(lx*lx+ly*ly+lz*lz);
+    for (const {a,b,c,d,yA} of quads) {
+      const t = (yA-yMin)/(yMax-yMin||1);
+      const [r,g,bl] = this.colorFn(t);
+
+      // Face normal (cross product of two edges)
+      const [ax,ay,az]=pts[a],[bx,by,bz]=pts[b],[cx2,cy2,cz2]=pts[c];
+      const ex=bx-ax,ey=by-ay,ez=bz-az, fx=cx2-ax,fy=cy2-ay,fz=cz2-az;
+      const nx=ey*fz-ez*fy, ny=ez*fx-ex*fz, nz=ex*fy-ey*fx;
+      const nl=Math.sqrt(nx*nx+ny*ny+nz*nz)||1;
+      const diff=Math.max(0,(nx/nl)*(lx/ll)+(ny/nl)*(ly/ll)+(nz/nl)*(lz/ll));
+      const sh=0.42+0.58*diff;
+
+      ctx.beginPath();
+      ctx.moveTo(p2[a][0],p2[a][1]);
+      ctx.lineTo(p2[b][0],p2[b][1]);
+      ctx.lineTo(p2[d][0],p2[d][1]);
+      ctx.lineTo(p2[c][0],p2[c][1]);
+      ctx.closePath();
+      ctx.fillStyle=`rgb(${Math.round(r*sh*255)},${Math.round(g*sh*255)},${Math.round(bl*sh*255)})`;
+      ctx.fill();
+      ctx.strokeStyle='rgba(0,0,0,0.07)';
+      ctx.lineWidth=0.25;
+      ctx.stroke();
+    }
+
+    // Draw arrows first (behind dot)
+    for (const [ox,oy,oz,dx,dy,dz,col] of this.arrows) {
+      const [x0,y0]=this._project([ox,oy,oz]);
+      const [x1,y1]=this._project([ox+dx,oy+dy,oz+dz]);
+      ctx.beginPath(); ctx.moveTo(x0,y0); ctx.lineTo(x1,y1);
+      ctx.strokeStyle=col||'#00ff99'; ctx.lineWidth=2.8; ctx.stroke();
+      const ang=Math.atan2(y1-y0,x1-x0), al=11;
+      ctx.beginPath();
+      ctx.moveTo(x1,y1);
+      ctx.lineTo(x1-al*Math.cos(ang-0.4),y1-al*Math.sin(ang-0.4));
+      ctx.lineTo(x1-al*Math.cos(ang+0.4),y1-al*Math.sin(ang+0.4));
+      ctx.closePath(); ctx.fillStyle=col||'#00ff99'; ctx.fill();
+    }
+
+    // Draw critical point markers
+    for (const [mx,my,mz] of this.markers) {
+      const [px,py]=this._project([mx,my,mz]);
+      ctx.beginPath(); ctx.arc(px,py,8,0,Math.PI*2);
+      ctx.fillStyle='#ff2244'; ctx.fill();
+      ctx.strokeStyle='#fff'; ctx.lineWidth=2; ctx.stroke();
+    }
+  }
+
+  _attachEvents() {
+    const c = this.canvas;
+    c.addEventListener('mousedown', e=>{
+      this._drag=true; this._stopAuto(); this._lx=e.clientX; this._ly=e.clientY;
+    });
+    c.addEventListener('touchstart', e=>{
+      e.preventDefault();
+      this._drag=true; this._stopAuto();
+      this._lx=e.touches[0].clientX; this._ly=e.touches[0].clientY;
+    },{passive:false});
+    window.addEventListener('mousemove', e=>{
+      if(!this._drag) return;
+      this.rotY+=(e.clientX-this._lx)*0.009;
+      this.rotX+=(e.clientY-this._ly)*0.009;
+      this.rotX=Math.max(-1.2,Math.min(0.7,this.rotX));
+      this._lx=e.clientX; this._ly=e.clientY;
+      this.draw();
+    });
+    window.addEventListener('touchmove', e=>{
+      if(!this._drag) return;
+      e.preventDefault();
+      this.rotY+=(e.touches[0].clientX-this._lx)*0.009;
+      this.rotX+=(e.touches[0].clientY-this._ly)*0.009;
+      this.rotX=Math.max(-1.2,Math.min(0.7,this.rotX));
+      this._lx=e.touches[0].clientX; this._ly=e.touches[0].clientY;
+      this.draw();
+    },{passive:false});
+    const end=()=>{ this._drag=false; };
+    window.addEventListener('mouseup',  end);
+    window.addEventListener('touchend', end);
+  }
+
+  _autoRotate(ms) {
+    let start=null;
+    const step=(ts)=>{
+      if(!start) start=ts;
+      if(ts-start>ms){ this.draw(); return; } // stop after ms
+      this.rotY+=0.013;
+      this.draw();
+      this._autoRaf=requestAnimationFrame(step);
+    };
+    this._autoRaf=requestAnimationFrame(step);
+  }
+
+  _stopAuto() {
+    if(this._autoRaf){ cancelAnimationFrame(this._autoRaf); this._autoRaf=null; }
+  }
+}
+
+function initScene(canvasId, surfaceType) {
+  if (sceneReg[canvasId]) return;
+  const isMinima = surfaceType === 'minima';
+  const func    = isMinima ? (x,z) => x*x + z*z : (x,z) => x*x - z*z;
+  const colorFn = isMinima ? heatBowl : heatSaddle;
+  const markers = [[0, 0, 0]];
+  const arrows = isMinima ? [] : [
+    [0, 0,  0,   0, -0.38,  0.7, '#00ff99'],
+    [0, 0,  0,   0, -0.38, -0.7, '#00ff99'],
+  ];
+  const surf = new Surface3D(canvasId, func, colorFn, {
+    N: 30, SIZE: 1.5, yScale: 0.5,
+    rotX: -0.28, rotY: -0.5,
+    markers, arrows
+  });
+  sceneReg[canvasId] = surf;
+}
+
+
+/* ══════════════════════════════════════════════
+   CRITICAL POINT 家族 — ANIMATED CANVAS VIZ
+   Five continuous animations (stopped on slide change)
+══════════════════════════════════════════════ */
+const cpRafs = { lmin:null, sdl:null, plt:null, b3d:null, s3d:null };
+
+function stopCpAnims() {
+  Object.keys(cpRafs).forEach(k => {
+    if (cpRafs[k]) { cancelAnimationFrame(cpRafs[k]); cpRafs[k] = null; }
+  });
+}
+
+function cpSync(id, fbW, fbH) {
+  const c = document.getElementById(id);
+  if (!c) return null;
+  const W = c.clientWidth  || fbW;
+  const H = c.clientHeight || fbH;
+  if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+  return { ctx: c.getContext('2d'), W, H };
+}
+
+/* ── (1) Local Minima: bowl curve + stuck ball ── */
+function drawLMinViz() {
+  let s = cpSync('cv-lmin', 280, 126); if (!s) return;
+  let {ctx,W,H} = s, f = 0;
+  function d() {
+    const ns = cpSync('cv-lmin', 280, 126); if (!ns) return;
+    ({ctx,W,H} = ns);
+    ctx.clearRect(0,0,W,H); f++;
+    const pad=28, gw=W-pad-10, gh=H-pad-8;
+    // axes
+    ctx.strokeStyle='rgba(255,255,255,.18)'; ctx.lineWidth=1;
+    ctx.beginPath(); ctx.moveTo(pad,8); ctx.lineTo(pad,H-pad); ctx.lineTo(W-10,H-pad); ctx.stroke();
+    ctx.fillStyle='rgba(255,255,255,.28)'; ctx.font='9px monospace';
+    ctx.fillText('L',3,14); ctx.fillText('w',W-18,H-pad+12);
+    // bowl curve fill
+    ctx.beginPath();
+    for (let px=0;px<gw;px++){
+      const t=(px/gw-0.5)*2.6, loss=t*t;
+      const x=pad+px, y=H-pad-loss/3.5*gh;
+      px===0?ctx.moveTo(x,y):ctx.lineTo(x,y);
+    }
+    ctx.strokeStyle='rgba(239,68,68,.75)'; ctx.lineWidth=2.5; ctx.stroke();
+    ctx.lineTo(W-10,H-pad); ctx.lineTo(pad,H-pad); ctx.closePath();
+    ctx.fillStyle='rgba(239,68,68,.06)'; ctx.fill();
+    // ball (tiny oscillation, stuck)
+    const bx=pad+gw/2+Math.sin(f*0.04)*1.5, by=H-pad-10;
+    ctx.beginPath(); ctx.arc(bx,by,6,0,Math.PI*2); ctx.fillStyle='#f59e0b'; ctx.fill();
+    ctx.beginPath(); ctx.arc(bx,by,9.5,0,Math.PI*2);
+    ctx.strokeStyle='rgba(245,158,11,.22)'; ctx.lineWidth=2; ctx.stroke();
+    // uphill arrows
+    ctx.strokeStyle='rgba(239,68,68,.4)'; ctx.lineWidth=1.5;
+    ctx.beginPath(); ctx.moveTo(bx-14,by-8); ctx.lineTo(bx-36,by-36); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(bx+14,by-8); ctx.lineTo(bx+36,by-36); ctx.stroke();
+    ctx.fillStyle='rgba(239,68,68,.85)'; ctx.font='bold 10px monospace';
+    ctx.fillText('stuck!', bx+8, by-14);
+    cpRafs.lmin = requestAnimationFrame(d);
+  }
+  d();
+}
+
+/* ── (2) Saddle Point: two directions, ball escaping downhill ── */
+function drawSaddleViz() {
+  let s = cpSync('cv-sdl', 280, 126); if (!s) return;
+  let {ctx,W,H} = s, f = 0;
+  function d() {
+    const ns = cpSync('cv-sdl', 280, 126); if (!ns) return;
+    ({ctx,W,H} = ns);
+    ctx.clearRect(0,0,W,H); f++;
+    const pad=28, gw=W-pad-10, gh=H-pad-8;
+    // axes
+    ctx.strokeStyle='rgba(255,255,255,.18)'; ctx.lineWidth=1;
+    ctx.beginPath(); ctx.moveTo(pad,8); ctx.lineTo(pad,H-pad); ctx.lineTo(W-10,H-pad); ctx.stroke();
+    ctx.fillStyle='rgba(255,255,255,.28)'; ctx.font='9px monospace';
+    ctx.fillText('L',3,14); ctx.fillText('w',W-18,H-pad+12);
+    // direction A uphill (blue solid)
+    ctx.beginPath();
+    for (let px=0;px<gw;px++){
+      const t=(px/gw-0.5)*2.6, y=H-pad-t*t/3.5*gh;
+      px===0?ctx.moveTo(pad+px,y):ctx.lineTo(pad+px,y);
+    }
+    ctx.strokeStyle='rgba(96,165,250,.65)'; ctx.lineWidth=2; ctx.stroke();
+    // direction B downhill (green dashed)
+    ctx.beginPath(); ctx.setLineDash([4,4]);
+    for (let px=0;px<gw;px++){
+      const t=(px/gw-0.5)*2.6, loss=-t*t*0.65+0.08;
+      const y=H-pad-loss/3.5*gh;
+      px===0?ctx.moveTo(pad+px,y):ctx.lineTo(pad+px,y);
+    }
+    ctx.strokeStyle='rgba(16,185,129,.65)'; ctx.lineWidth=2; ctx.stroke(); ctx.setLineDash([]);
+    // saddle dot at center
+    const cx=pad+gw/2, cy=H-pad-0.08/3.5*gh-5;
+    ctx.beginPath(); ctx.arc(cx,cy,3,0,Math.PI*2);
+    ctx.fillStyle='rgba(245,158,11,.5)'; ctx.fill();
+    // escaping ball along green direction
+    const prog=(f%240)/240;
+    const bpx=prog*0.5;
+    const t2=(0.5+bpx-0.5)*2.6; const bloss=-t2*t2*0.65+0.08;
+    const bx=pad+(0.5+bpx)*gw, by=H-pad-bloss/3.5*gh-5;
+    if (prog<0.55){
+      ctx.beginPath(); ctx.arc(bx,by,5,0,Math.PI*2); ctx.fillStyle='#f59e0b'; ctx.fill();
+      ctx.fillStyle='rgba(16,185,129,.9)'; ctx.font='bold 10px monospace';
+      ctx.fillText('escape!', bx>pad+gw*0.6?bx-52:bx+6, by-11);
+    }
+    // labels
+    ctx.fillStyle='rgba(96,165,250,.7)'; ctx.font='9px monospace';
+    ctx.fillText('方向A:上坡', pad+gw*0.62, 24);
+    ctx.fillStyle='rgba(16,185,129,.7)';
+    ctx.fillText('方向B:下坡', pad+gw*0.62, H-pad+12);
+    cpRafs.sdl = requestAnimationFrame(d);
+  }
+  d();
+}
+
+/* ── (3) Plateau: flat sigmoid surface, very slow ball ── */
+function drawPlateauViz() {
+  let s = cpSync('cv-plt', 280, 126); if (!s) return;
+  let {ctx,W,H} = s, f = 0;
+  function d() {
+    const ns = cpSync('cv-plt', 280, 126); if (!ns) return;
+    ({ctx,W,H} = ns);
+    ctx.clearRect(0,0,W,H); f++;
+    // sigmoid-ish plateau curve
+    function curveY(x){
+      const t=x/W;
+      return H*0.28+54/(1+Math.exp(-(t-0.68)*14))+t*10;
+    }
+    ctx.beginPath();
+    for (let x=0;x<W;x++){
+      x===0?ctx.moveTo(x,curveY(x)):ctx.lineTo(x,curveY(x));
+    }
+    ctx.lineTo(W,H); ctx.lineTo(0,H); ctx.closePath();
+    const g=ctx.createLinearGradient(0,30,0,H);
+    g.addColorStop(0,'rgba(245,158,11,.10)'); g.addColorStop(1,'rgba(245,158,11,.02)');
+    ctx.fillStyle=g; ctx.fill();
+    ctx.beginPath();
+    for (let x=0;x<W;x++){
+      x===0?ctx.moveTo(x,curveY(x)):ctx.lineTo(x,curveY(x));
+    }
+    ctx.strokeStyle='rgba(245,158,11,.55)'; ctx.lineWidth=2.2; ctx.stroke();
+    // slowly crawling ball
+    const bx=60+(f*0.016)%(W*0.38)+Math.sin(f*0.007)*2;
+    const by=curveY(bx)-7;
+    ctx.beginPath(); ctx.arc(bx,by,5,0,Math.PI*2); ctx.fillStyle='#f59e0b'; ctx.fill();
+    ctx.fillStyle='rgba(245,158,11,.6)'; ctx.font='10px monospace';
+    ctx.fillText('so slow...', bx+8, by-4);
+    // flat bracket
+    ctx.setLineDash([2,3]); ctx.beginPath();
+    ctx.moveTo(24,H*0.33); ctx.lineTo(148,H*0.36);
+    ctx.strokeStyle='rgba(245,158,11,.28)'; ctx.lineWidth=1; ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle='rgba(245,158,11,.3)'; ctx.font='9px monospace';
+    ctx.fillText('≈ flat',74,H*0.32-3);
+    cpRafs.plt = requestAnimationFrame(d);
+  }
+  d();
+}
+
+/* ── (4) 3D Wireframe — Bowl (Local Minima) ── */
+function draw3dBowlViz() {
+  let s = cpSync('cv-3d-lmin', 380, 144); if (!s) return;
+  let {ctx,W,H} = s, f = 0;
+  function d() {
+    const ns = cpSync('cv-3d-lmin', 380, 144); if (!ns) return;
+    ({ctx,W,H} = ns);
+    ctx.clearRect(0,0,W,H); f++;
+    const rot=f*0.009;
+    // Grid lines: z = u²+v² (paraboloid / bowl)
+    for (let vi=-1; vi<=1; vi+=0.16) {
+      ctx.beginPath();
+      for (let u=-1; u<=1; u+=0.05) {
+        const x3=u*72, y3=vi*72, z=(u*u+vi*vi)*36;
+        const rx=x3*Math.cos(rot)-y3*Math.sin(rot);
+        const ry=x3*Math.sin(rot)+y3*Math.cos(rot);
+        const px=W/2+rx*0.82, py=H*0.76+ry*0.32-z*0.58;
+        u===-1?ctx.moveTo(px,py):ctx.lineTo(px,py);
+      }
+      ctx.strokeStyle=`rgba(239,68,68,${0.11+Math.abs(vi)*0.23})`; ctx.lineWidth=1; ctx.stroke();
+    }
+    for (let ui=-1; ui<=1; ui+=0.16) {
+      ctx.beginPath();
+      for (let v=-1; v<=1; v+=0.05) {
+        const x3=ui*72, y3=v*72, z=(ui*ui+v*v)*36;
+        const rx=x3*Math.cos(rot)-y3*Math.sin(rot);
+        const ry=x3*Math.sin(rot)+y3*Math.cos(rot);
+        const px=W/2+rx*0.82, py=H*0.76+ry*0.32-z*0.58;
+        v===-1?ctx.moveTo(px,py):ctx.lineTo(px,py);
+      }
+      ctx.strokeStyle=`rgba(239,68,68,${0.11+Math.abs(ui)*0.23})`; ctx.lineWidth=1; ctx.stroke();
+    }
+    // Ball at bottom
+    const bcy=H*0.76;
+    ctx.beginPath(); ctx.arc(W/2,bcy,7,0,Math.PI*2); ctx.fillStyle='#f59e0b'; ctx.fill();
+    ctx.beginPath(); ctx.arc(W/2,bcy,11,0,Math.PI*2);
+    ctx.strokeStyle='rgba(245,158,11,.25)'; ctx.lineWidth=2; ctx.stroke();
+    // X (stuck)
+    ctx.strokeStyle='rgba(239,68,68,.65)'; ctx.lineWidth=2.5;
+    ctx.beginPath(); ctx.moveTo(W/2-8,bcy-22); ctx.lineTo(W/2+8,bcy-10); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(W/2+8,bcy-22); ctx.lineTo(W/2-8,bcy-10); ctx.stroke();
+    // Upward arrows around ball
+    ctx.fillStyle='rgba(239,68,68,.5)'; ctx.font='13px sans-serif';
+    ctx.fillText('↑',W/2-5,bcy-32); ctx.fillText('→',W/2+36,bcy+4); ctx.fillText('←',W/2-48,bcy+4);
+    cpRafs.b3d = requestAnimationFrame(d);
+  }
+  d();
+}
+
+/* ── (5) 3D Wireframe — Saddle (Saddle Point) ── */
+function draw3dSaddleViz() {
+  let s = cpSync('cv-3d-sdl', 380, 144); if (!s) return;
+  let {ctx,W,H} = s, f = 0;
+  function d() {
+    const ns = cpSync('cv-3d-sdl', 380, 144); if (!ns) return;
+    ({ctx,W,H} = ns);
+    ctx.clearRect(0,0,W,H); f++;
+    const rot=f*0.009;
+    // Grid lines: z = u²−v² (hyperbolic paraboloid / saddle)
+    for (let vi=-1; vi<=1; vi+=0.16) {
+      ctx.beginPath();
+      for (let u=-1; u<=1; u+=0.05) {
+        const x3=u*72, y3=vi*72, z=(u*u-vi*vi)*30;
+        const rx=x3*Math.cos(rot)-y3*Math.sin(rot);
+        const ry=x3*Math.sin(rot)+y3*Math.cos(rot);
+        const px=W/2+rx*0.82, py=H*0.50+ry*0.32+z*0.48;
+        u===-1?ctx.moveTo(px,py):ctx.lineTo(px,py);
+      }
+      ctx.strokeStyle=`rgba(16,185,129,${0.11+Math.abs(vi)*0.26})`; ctx.lineWidth=1; ctx.stroke();
+    }
+    for (let ui=-1; ui<=1; ui+=0.16) {
+      ctx.beginPath();
+      for (let v=-1; v<=1; v+=0.05) {
+        const x3=ui*72, y3=v*72, z=(ui*ui-v*v)*30;
+        const rx=x3*Math.cos(rot)-y3*Math.sin(rot);
+        const ry=x3*Math.sin(rot)+y3*Math.cos(rot);
+        const px=W/2+rx*0.82, py=H*0.50+ry*0.32+z*0.48;
+        v===-1?ctx.moveTo(px,py):ctx.lineTo(px,py);
+      }
+      ctx.strokeStyle=`rgba(16,185,129,${0.11+Math.abs(ui)*0.26})`; ctx.lineWidth=1; ctx.stroke();
+    }
+    // Ball escaping along the downhill v-direction
+    const t2=(f%300)/300;
+    const ev=Math.sin(t2*Math.PI*2)*0.72;
+    const ez=(0-ev*ev)*30;
+    const erx=-0*Math.cos(rot)-ev*72*Math.sin(rot);
+    const ery= 0*Math.sin(rot)+ev*72*Math.cos(rot);
+    const bx=W/2+erx*0.82, by=H*0.50+ery*0.32+ez*0.48;
+    ctx.beginPath(); ctx.arc(bx,by,6,0,Math.PI*2); ctx.fillStyle='#f59e0b'; ctx.fill();
+    ctx.fillStyle='rgba(16,185,129,.8)'; ctx.font='10px monospace';
+    ctx.fillText('↓ escape', bx+9, by-5);
+    cpRafs.s3d = requestAnimationFrame(d);
+  }
+  d();
+}
+
+function startCpAnims() {
+  if (!document.getElementById('cv-lmin')) return;
+  if (cpRafs.lmin) return; // already running
+  drawLMinViz();
+  drawSaddleViz();
+  drawPlateauViz();
+  draw3dBowlViz();
+  draw3dSaddleViz();
+}
+
+function onSlideActivated(idx) {
+  if (idx !== 2) stopCpAnims();
+  const sl = slides[idx];
+  if (sl.dataset.critpt) {
+    setTimeout(startCpAnims, 90);
+  }
+}
+
+window.addEventListener('resize', () => {
+  // Surface3D legacy canvases (sceneReg will be empty but safe to call)
+  Object.values(sceneReg).forEach(s => { if(s){ s._syncCanvasSize(); s.draw(); } });
+  // CP canvases auto-sync on next animation frame
+});
+</script>
+</body>
+</html>
